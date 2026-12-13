@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
- * Download dialog for one of the two Excel exports. The file is fetched
+ * Download dialog for one of the Excel exports. The file is fetched
  * with a plain link (not Inertia) so the browser downloads it.
  */
 import { computed, ref } from 'vue'
 import { FileSpreadsheet } from 'lucide-vue-next'
+import type { EntrepotOption } from '~/lib/entrepots'
 
 const props = defineProps<{
   title: string
@@ -14,7 +15,7 @@ const props = defineProps<{
   /** Shows an optional start date, sent as `from`. */
   fromLabel?: string
   withEntrepot?: boolean
-  entrepots?: number[]
+  entrepots?: EntrepotOption[]
 }>()
 
 function today() {
@@ -62,7 +63,9 @@ defineExpose({
         <label class="field__label" :for="`${url}-entrepot`">Entrepôt</label>
         <select :id="`${url}-entrepot`" v-model="entrepot" class="field__input">
           <option value="">Tous les entrepôts</option>
-          <option v-for="e in entrepots" :key="e" :value="String(e)">Entrepôt {{ e }}</option>
+          <option v-for="e in entrepots" :key="e.value" :value="String(e.value)">
+            {{ e.label }}
+          </option>
         </select>
       </div>
     </div>

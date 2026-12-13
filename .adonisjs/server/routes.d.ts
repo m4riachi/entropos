@@ -18,6 +18,7 @@ export type ScannedRoutes = {
     'exports.fiche': { paramsTuple?: []; params?: {} }
     'exports.daily': { paramsTuple?: []; params?: {} }
     'exports.registre': { paramsTuple?: []; params?: {} }
+    'exports.report': { paramsTuple?: []; params?: {} }
     'session.destroy': { paramsTuple?: []; params?: {} }
   }
   GET: {
@@ -30,6 +31,7 @@ export type ScannedRoutes = {
     'exports.fiche': { paramsTuple?: []; params?: {} }
     'exports.daily': { paramsTuple?: []; params?: {} }
     'exports.registre': { paramsTuple?: []; params?: {} }
+    'exports.report': { paramsTuple?: []; params?: {} }
   }
   HEAD: {
     'session.create': { paramsTuple?: []; params?: {} }
@@ -41,6 +43,7 @@ export type ScannedRoutes = {
     'exports.fiche': { paramsTuple?: []; params?: {} }
     'exports.daily': { paramsTuple?: []; params?: {} }
     'exports.registre': { paramsTuple?: []; params?: {} }
+    'exports.report': { paramsTuple?: []; params?: {} }
   }
   POST: {
     'session.store': { paramsTuple?: []; params?: {} }

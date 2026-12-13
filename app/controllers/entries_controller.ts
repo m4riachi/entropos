@@ -5,7 +5,7 @@ import { blExtractionValidator, entryListValidator, entryValidator } from '#vali
 import { BlExtractionError, extractBonDeLivraison, type BlMediaType } from '#services/bl_extraction'
 import { readFile } from 'node:fs/promises'
 import {
-  ENTREPOTS,
+  ENTREPOT_OPTIONS,
   NUMERO_ORDRE_NUMERIC_SQL,
   SEARCH_COLUMNS,
   SORTABLE_COLUMNS,
@@ -118,7 +118,7 @@ export default class EntriesController {
         q: filters.q ?? null,
       },
       options: {
-        entrepots: [...ENTREPOTS],
+        entrepots: ENTREPOT_OPTIONS,
         statuts: [...STATUTS],
       },
     })

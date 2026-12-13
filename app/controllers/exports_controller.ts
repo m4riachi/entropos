@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon'
 import {
+  buildDailyReportWorkbook,
   buildDailyWorkbook,
   buildFicheWorkbook,
   buildRegistreWorkbook,
@@ -10,6 +11,7 @@ import {
   registreExportValidator,
   stockExportValidator,
 } from '#validators/entry'
+import { entrepotCode } from '#constants/entries'
 import type { HttpContext } from '@adonisjs/core/http'
 import type ExcelJS from 'exceljs'
 
@@ -46,11 +48,18 @@ export default class ExportsController {
     return sendWorkbook(response, workbook, `Entrees_du_jour_${target.toISODate()}.xlsx`)
   }
 
+  async report({ request, response }: HttpContext) {
+    const { date } = await stockExportValidator.validate(request.qs())
+    const target = day(date)
+    const workbook = await buildDailyReportWorkbook(target)
+    return sendWorkbook(response, workbook, `Rapport_journalier_${target.toISODate()}.xlsx`)
+  }
+
   async fiche({ request, response }: HttpContext) {
     const { date, entrepot } = await ficheExportValidator.validate(request.qs())
     const target = day(date)
     const workbook = await buildFicheWorkbook(target, entrepot)
-    const suffix = entrepot ? `_E${entrepot}` : ''
+    const suffix = entrepot ? `_${entrepotCode(entrepot).replace(' ', '_')}` : ''
     return sendWorkbook(response, workbook, `Fiche_entree_${target.toISODate()}${suffix}.xlsx`)
   }
 

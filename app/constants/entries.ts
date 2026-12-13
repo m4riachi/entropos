@@ -1,4 +1,58 @@
-export const ENTREPOTS = [1, 2, 3, 4] as const
+/**
+ * Storage locations, by the number stored in `entries.entrepot`: the four
+ * entrepôts, then the two abris (5 = ABRI 1, 6 = ABRI 2).
+ */
+export const ENTREPOTS = [1, 2, 3, 4, 5, 6] as const
+
+const FIRST_ABRI = 5
+
+function abriNumber(entrepot: number) {
+  return entrepot >= FIRST_ABRI ? entrepot - FIRST_ABRI + 1 : null
+}
+
+/**
+ * "Entrepôt 3", "ABRI 1": form, filters and Excel column headers.
+ */
+export function entrepotLabel(entrepot: number) {
+  const abri = abriNumber(entrepot)
+  return abri ? `ABRI ${abri}` : `Entrepôt ${entrepot}`
+}
+
+/**
+ * "E3", "ABRI 1": badges and narrow Excel columns.
+ */
+export function entrepotCode(entrepot: number) {
+  const abri = abriNumber(entrepot)
+  return abri ? `ABRI ${abri}` : `E${entrepot}`
+}
+
+/**
+ * "ENTREPOT 3", "ABRI 1": Excel sheet names and block titles.
+ */
+export function entrepotTitle(entrepot: number) {
+  const abri = abriNumber(entrepot)
+  return abri ? `ABRI ${abri}` : `ENTREPOT ${entrepot}`
+}
+
+/**
+ * The location a sheet named like `entrepotTitle` stands for:
+ * "ENTREPOT 3" → 3, "ABRI 1" → 5. Null for any other sheet.
+ */
+export function entrepotFromTitle(title: string) {
+  const match = title.match(/(entrepot|abri)\s*(\d+)/i)
+  if (!match) return null
+  const n = Number(match[2])
+  return match[1].toLowerCase() === 'abri' ? FIRST_ABRI + n - 1 : n
+}
+
+/**
+ * The locations as the pages need them, so labels are written in one place.
+ */
+export const ENTREPOT_OPTIONS = ENTREPOTS.map((value) => ({
+  value,
+  label: entrepotLabel(value),
+  code: entrepotCode(value),
+}))
 
 export const STATUTS = ['RÉCEPTIONNÉ', 'ENTRÉE MARCHANDISE', 'RANGÉE'] as const
 
@@ -75,6 +129,7 @@ export const SEARCH_COLUMNS = [
   'designation',
   'numero_ordre_affectation',
   'numero_livraison_entrante',
+  'numero_serie',
 ] as const
 
 /**

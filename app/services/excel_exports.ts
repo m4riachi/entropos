@@ -10,6 +10,9 @@ import {
   NUMERO_ORDRE_NUMERIC_SQL,
   QUAIS,
   STATUTS,
+  entrepotCode,
+  entrepotLabel,
+  entrepotTitle,
 } from '#constants/entries'
 
 const NAVY = 'FF1F3864'
@@ -141,6 +144,41 @@ async function addLetterhead(
   }
 }
 
+/**
+ * Signature boxes: a labelled header on `row`, then a box of `lines` rows
+ * to sign in. Each box spans the columns `from`–`to`. Returns the first
+ * row below the boxes.
+ */
+function signatureBoxes(
+  ws: ExcelJS.Worksheet,
+  row: number,
+  boxes: [from: string, to: string, label: string][],
+  { size = 13, lines = 3 } = {}
+) {
+  for (const [from, to, label] of boxes) {
+    ws.mergeCells(`${from}${row}:${to}${row}`)
+    const head = ws.getCell(`${from}${row}`)
+    head.value = label
+    head.font = { name: 'Calibri', size, bold: true }
+    head.fill = fill(PALE_BLUE)
+    head.alignment = { horizontal: 'center', vertical: 'middle' }
+    head.border = allThin
+
+    ws.mergeCells(`${from}${row + 1}:${to}${row + lines}`)
+    ws.getCell(`${from}${row + 1}`).border = allThin
+  }
+  ws.getRow(row).height = Math.round(size * 13.4) / 10
+  return row + lines + 1
+}
+
+/**
+ * Who signs the sheets of the daily report, a pair per row of boxes.
+ */
+const REPORT_SIGNATURES = [
+  ['Gestionnaire de flux', 'Gestionnaire de stock'],
+  ['Adjoint Responsable Plateforme', 'Responsable Plateforme'],
+] as const
+
 type StockLine = { code: string | null; designation: string | null; total: number }
 
 /**
@@ -180,7 +218,7 @@ async function stockLines(date: DateTime, onlyThatDay = false) {
 
 /**
  * Export A: "SITUATION DU STOCK", laid out like Classeur1.xlsx.
- * Two warehouse blocks side by side (columns A–C and E–G), two rows of
+ * Two warehouse blocks side by side (columns A–C and E–G), three rows of
  * blocks, then the signature boxes.
  */
 export async function buildStockWorkbook(asOf: DateTime) {
@@ -240,7 +278,7 @@ export async function buildStockWorkbook(asOf: DateTime) {
 
     ws.mergeCells(`${col(0)}${top}:${col(2)}${top}`)
     const title = ws.getCell(`${col(0)}${top}`)
-    title.value = `ENTREPOT ${entrepot}`
+    title.value = entrepotTitle(entrepot)
     title.font = font(13, true, WHITE)
     title.fill = fill(NAVY)
     title.alignment = { horizontal: 'center', vertical: 'middle' }
@@ -292,6 +330,7 @@ export async function buildStockWorkbook(asOf: DateTime) {
   for (const [left, right] of [
     [1, 2],
     [3, 4],
+    [5, 6],
   ]) {
     const dataRows = Math.max(lines.get(left)!.length, lines.get(right)!.length, 1)
     writeBlock(left, 1, top, dataRows)
@@ -301,31 +340,12 @@ export async function buildStockWorkbook(asOf: DateTime) {
     top += 2 + dataRows + 3
   }
 
-  /**
-   * Signature boxes: a labelled header row, then a 3-row box to sign in.
-   */
-  function signature(row: number, boxes: [string, string, string][]) {
-    for (const [from, to, label] of boxes) {
-      ws.mergeCells(`${from}${row}:${to}${row}`)
-      const head = ws.getCell(`${from}${row}`)
-      head.value = label
-      head.font = font(13, true)
-      head.fill = fill(PALE_BLUE)
-      head.alignment = { horizontal: 'center', vertical: 'middle' }
-      head.border = allThin
-
-      ws.mergeCells(`${from}${row + 1}:${to}${row + 3}`)
-      ws.getCell(`${from}${row + 1}`).border = allThin
-    }
-    ws.getRow(row).height = 17.4
-  }
-
-  signature(top, [
+  signatureBoxes(ws, top, [
     ['A', 'B', 'Coordinateur WMS'],
     ['C', 'E', 'Gestionnaire de flux'],
     ['F', 'G', 'Gestionnaire de stock'],
   ])
-  signature(top + 4, [
+  signatureBoxes(ws, top + 4, [
     ['A', 'B', 'Adjoint Responsable Plateforme'],
     ['C', 'E', 'Responsable Plateforme'],
   ])
@@ -360,15 +380,202 @@ export async function buildDailyWorkbook(day: DateTime) {
 }
 
 /**
+ * Export E: the daily report, laid out like the platform's own
+ * "Situation_stock" workbook. One file for `day` with the stock per
+ * entrepôt, the total per article (both up to that day, to be signed),
+ * what came in that day, and the day's fiche d'entrée.
+ */
+export async function buildDailyReportWorkbook(day: DateTime) {
+  const [stock, received] = await Promise.all([stockLines(day), stockLines(day, true)])
+
+  const workbook = new ExcelJS.Workbook()
+  workbook.creator = 'Entropos'
+  await addStockByEntrepotSheet(workbook, stock, day)
+  await addTotalsByArticleSheet(workbook, stock, {
+    sheetName: 'TOTAL PAR ARTICLE',
+    title: 'SITUATION DU STOCK — TOTAL PAR ARTICLE',
+    dateLabel: 'Situation au :',
+    date: day,
+    quantityHeader: 'Quantité',
+    signed: true,
+  })
+  await addTotalsByArticleSheet(workbook, received, {
+    sheetName: 'ENTREES DU JOUR',
+    title: 'ENTRÉES DU JOUR PAR ARTICLE ET PAR ENTREPÔT',
+    dateLabel: 'Date :',
+    date: day,
+    quantityHeader: 'Quantité',
+  })
+  await addFicheSheet(workbook, day)
+  return workbook
+}
+
+/**
+ * Blocks of the daily report's stock sheet, a pair per row of blocks:
+ * entrepôts 1, 2 and ABRI 1 down the left, 3, 4 and ABRI 2 down the right.
+ */
+const REPORT_STOCK_PAIRS = [
+  [1, 3],
+  [2, 4],
+  [5, 6],
+] as const
+
+/**
+ * "SITUATION STOCK" sheet of the daily report: a portrait page in 14 pt,
+ * one block per entrepôt (code, désignation, quantity) in two columns of
+ * blocks, then the signature boxes.
+ */
+async function addStockByEntrepotSheet(
+  workbook: ExcelJS.Workbook,
+  lines: Map<number, StockLine[]>,
+  asOf: DateTime
+) {
+  const ws = workbook.addWorksheet('SITUATION STOCK', {
+    views: [{ showGridLines: false }],
+    pageSetup: {
+      orientation: 'portrait',
+      paperSize: 9,
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+    },
+  })
+
+  const designationWidth = 49
+  ws.columns = [14, designationWidth, 16, 3, 14, designationWidth, 16].map((width) => ({ width }))
+  await addLetterhead(workbook, ws, 1, 7)
+  const font = (size = 14, bold = false, color?: string): Partial<ExcelJS.Font> => ({
+    name: 'Calibri',
+    size,
+    bold,
+    ...(color ? { color: { argb: color } } : {}),
+  })
+
+  const titleRow = LETTERHEAD_ROWS + 1
+  const dateRow = titleRow + 1
+  ws.getCell(`A${titleRow}`).value = 'SITUATION DU STOCK PAR CHAQUE ENTREPOT'
+  ws.getCell(`A${titleRow}`).font = font(16, true)
+  ws.getRow(titleRow).height = 21
+
+  ws.getCell(`A${dateRow}`).value = 'Situation au :'
+  ws.getCell(`A${dateRow}`).font = font(10)
+  ws.getCell(`B${dateRow}`).value = excelDate(asOf)
+  ws.getCell(`B${dateRow}`).numFmt = 'dd/mm/yyyy'
+  ws.getCell(`B${dateRow}`).font = font(10, true)
+  ws.getCell(`B${dateRow}`).alignment = { horizontal: 'left' }
+
+  const lineHeight = 18.75
+  /**
+   * Lines a désignation takes once wrapped: at 14 pt a line holds about
+   * three quarters of the column width in characters.
+   */
+  const wrappedLines = (designation: string | null | undefined) =>
+    Math.max(1, Math.ceil((designation?.length ?? 0) / (designationWidth * 0.75)))
+
+  /**
+   * Writes one block at `startCol` (1 = A, 5 = E). Rows are reserved by
+   * the caller so both blocks of a pair line up; the spare rows of the
+   * shorter block stay as empty bordered cells.
+   */
+  function writeBlock(entrepot: number, startCol: number, top: number, dataRows: number) {
+    const items = lines.get(entrepot) ?? []
+
+    ws.mergeCells(top, startCol, top, startCol + 2)
+    const title = ws.getCell(top, startCol)
+    title.value = entrepotTitle(entrepot)
+    title.font = font(14, true, WHITE)
+    title.fill = fill(NAVY)
+    title.alignment = { horizontal: 'center', vertical: 'middle' }
+
+    const headers = ['Code Article', 'Désignation', 'Quantité']
+    headers.forEach((label, i) => {
+      const cell = ws.getCell(top + 1, startCol + i)
+      cell.value = label
+      cell.font = font(14, true, WHITE)
+      cell.fill = fill(NAVY)
+      cell.border = allThin
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+    })
+
+    for (let i = 0; i < dataRows; i++) {
+      const r = top + 2 + i
+      const item = items[i]
+      const code = ws.getCell(r, startCol)
+      const designation = ws.getCell(r, startCol + 1)
+      const quantity = ws.getCell(r, startCol + 2)
+      code.value = item ? codeValue(item.code) : null
+      code.font = font()
+      code.alignment = { horizontal: 'center', vertical: 'middle' }
+      designation.value = item?.designation ?? null
+      designation.font = font()
+      designation.alignment = { vertical: 'middle', wrapText: true }
+      quantity.value = item ? item.total : null
+      quantity.numFmt = '#,##0'
+      quantity.font = font(14, true)
+      quantity.alignment = { vertical: 'middle' }
+      for (const cell of [code, designation, quantity]) cell.border = allThin
+    }
+  }
+
+  let top = titleRow + 3
+  for (const [left, right] of REPORT_STOCK_PAIRS) {
+    const leftItems = lines.get(left) ?? []
+    const rightItems = lines.get(right) ?? []
+    const dataRows = Math.max(leftItems.length, rightItems.length, 1)
+    writeBlock(left, 1, top, dataRows)
+    writeBlock(right, 5, top, dataRows)
+    ws.getRow(top).height = lineHeight
+    ws.getRow(top + 1).height = lineHeight * 2
+    for (let i = 0; i < dataRows; i++) {
+      const wrapped = Math.max(
+        wrappedLines(leftItems[i]?.designation),
+        wrappedLines(rightItems[i]?.designation)
+      )
+      ws.getRow(top + 2 + i).height = lineHeight * wrapped
+    }
+    // Title, headers, data, then two blank rows before the next pair.
+    top += 2 + dataRows + 2
+  }
+
+  // One blank row is left between the last blocks and the signatures.
+  let row = top - 1
+  for (const [left, right] of REPORT_SIGNATURES) {
+    row = signatureBoxes(
+      ws,
+      row,
+      [
+        ['A', 'C', left],
+        ['E', 'G', right],
+      ],
+      { size: 14, lines: 4 }
+    )
+  }
+
+  ws.pageSetup.printArea = `A1:G${row - 1}`
+}
+
+/**
  * One row per article with its quantity in each entrepôt and the grand
  * total across all of them. Articles are matched by code, or by
  * designation when they have no code. Used as the second sheet of the
- * stock export and as the daily export.
+ * stock export, as the daily export and in the daily report.
  */
 async function addTotalsByArticleSheet(
   workbook: ExcelJS.Workbook,
   lines: Map<number, StockLine[]>,
-  sheet: { sheetName: string; title: string; dateLabel: string; date: DateTime }
+  sheet: {
+    sheetName: string
+    title: string
+    dateLabel: string
+    date: DateTime
+    /** Header of the last column. */
+    quantityHeader?: string
+    /**
+     * Layout signed by the platform: a leading N° ORDRE column, and
+     * signature boxes in place of the TOTAL row.
+     */
+    signed?: boolean
+  }
 ) {
   type Article = { code: string | null; designation: string | null; qty: Map<number, number> }
   const articles = new Map<string, Article>()
@@ -409,13 +616,19 @@ async function addTotalsByArticleSheet(
       fitToHeight: 0,
     },
   })
+  // Columns: [N° ordre,] code, désignation, one per entrepôt, total.
+  const lead = sheet.signed ? 1 : 0
+  const codeCol = lead + 1
+  const firstQtyCol = lead + 3
+  const totalCol = firstQtyCol + ENTREPOTS.length
   ws.columns = [
+    ...(sheet.signed ? [{ width: 9 }] : []),
     { width: 14 },
     { width: 34 },
     ...ENTREPOTS.map(() => ({ width: 14 })),
     { width: 18 },
   ]
-  await addLetterhead(workbook, ws, 1, ENTREPOTS.length + 3)
+  await addLetterhead(workbook, ws, 1, totalCol)
 
   const font = (size = 11, bold = false, color?: string): Partial<ExcelJS.Font> => ({
     name: 'Calibri',
@@ -428,24 +641,26 @@ async function addTotalsByArticleSheet(
 
   const titleRow = LETTERHEAD_ROWS + 1
   const dateRow = titleRow + 1
-  ws.getCell(`A${titleRow}`).value = sheet.title
-  ws.getCell(`A${titleRow}`).font = font(16, true)
+  // Title and date start at the code column: N° ORDRE is too narrow for them.
+  ws.getCell(titleRow, codeCol).value = sheet.title
+  ws.getCell(titleRow, codeCol).font = font(16, true)
   ws.getRow(titleRow).height = 21
-  ws.getCell(`A${dateRow}`).value = sheet.dateLabel
-  ws.getCell(`A${dateRow}`).font = font(10)
-  ws.getCell(`B${dateRow}`).value = excelDate(sheet.date)
-  ws.getCell(`B${dateRow}`).numFmt = 'dd/mm/yyyy'
-  ws.getCell(`B${dateRow}`).font = font(10, true)
-  ws.getCell(`B${dateRow}`).alignment = { horizontal: 'left' }
+  ws.getCell(dateRow, codeCol).value = sheet.dateLabel
+  ws.getCell(dateRow, codeCol).font = font(10)
+  const dateCell = ws.getCell(dateRow, codeCol + 1)
+  dateCell.value = excelDate(sheet.date)
+  dateCell.numFmt = 'dd/mm/yyyy'
+  dateCell.font = font(10, true)
+  dateCell.alignment = { horizontal: 'left' }
 
   const headerRow = titleRow + 3
   const headers = [
+    ...(sheet.signed ? ['N° ORDRE'] : []),
     'Code Article',
     'Désignation',
-    ...ENTREPOTS.map((e) => `Entrepôt ${e}`),
-    'Quantité totale',
+    ...ENTREPOTS.map((e) => entrepotLabel(e)),
+    sheet.quantityHeader ?? 'Quantité totale',
   ]
-  const totalCol = headers.length
   headers.forEach((label, i) => {
     const cell = ws.getCell(headerRow, i + 1)
     cell.value = label
@@ -459,17 +674,21 @@ async function addTotalsByArticleSheet(
   const firstData = headerRow + 1
   rows.forEach((article, index) => {
     const r = firstData + index
-    const code = ws.getCell(r, 1)
+    if (sheet.signed) {
+      ws.getCell(r, 1).value = index + 1
+      ws.getCell(r, 1).alignment = { horizontal: 'center' }
+    }
+    const code = ws.getCell(r, codeCol)
     code.value = codeValue(article.code)
     code.alignment = { horizontal: 'center' }
-    ws.getCell(r, 2).value = article.designation
+    ws.getCell(r, codeCol + 1).value = article.designation
     ENTREPOTS.forEach((e, i) => {
-      const cell = ws.getCell(r, 3 + i)
+      const cell = ws.getCell(r, firstQtyCol + i)
       cell.value = article.qty.get(e) ?? 0
       cell.numFmt = qtyFormat
       cell.alignment = { horizontal: 'center' }
     })
-    const first = ws.getColumn(3).letter
+    const first = ws.getColumn(firstQtyCol).letter
     const lastQty = ws.getColumn(totalCol - 1).letter
     const total = ws.getCell(r, totalCol)
     total.value = {
@@ -483,6 +702,27 @@ async function addTotalsByArticleSheet(
     for (let c = 1; c <= totalCol; c++) ws.getCell(r, c).border = allThin
   })
 
+  const lastLetter = ws.getColumn(totalCol).letter
+
+  if (sheet.signed) {
+    // Two boxes per row, each over half of the columns, one blank row below the table.
+    const half = Math.floor(totalCol / 2)
+    let row = firstData + rows.length + 1
+    for (const [left, right] of REPORT_SIGNATURES) {
+      row = signatureBoxes(
+        ws,
+        row,
+        [
+          ['A', ws.getColumn(half).letter, left],
+          [ws.getColumn(half + 1).letter, lastLetter, right],
+        ],
+        { lines: 4 }
+      )
+    }
+    ws.pageSetup.printArea = `A1:${lastLetter}${row - 1}`
+    return
+  }
+
   const totalRow = firstData + rows.length
   ws.getCell(totalRow, 1).value = 'TOTAL'
   for (let c = 1; c <= totalCol; c++) {
@@ -490,14 +730,14 @@ async function addTotalsByArticleSheet(
     cell.fill = fill(PALE_BLUE)
     cell.font = font(12, true)
     cell.border = allThin
-    if (c < 3) continue
+    if (c < firstQtyCol) continue
     const letter = ws.getColumn(c).letter
     const result = rows.reduce(
       (acc, a) =>
         acc +
         (c === totalCol
           ? [...a.qty.values()].reduce((s, n) => s + n, 0)
-          : (a.qty.get(ENTREPOTS[c - 3]) ?? 0)),
+          : (a.qty.get(ENTREPOTS[c - firstQtyCol]) ?? 0)),
       0
     )
     cell.value = rows.length
@@ -508,7 +748,7 @@ async function addTotalsByArticleSheet(
   }
   ws.getRow(totalRow).height = 18
 
-  ws.pageSetup.printArea = `A1:${ws.getColumn(totalCol).letter}${totalRow}`
+  ws.pageSetup.printArea = `A1:${lastLetter}${totalRow}`
 }
 
 /**
@@ -516,6 +756,17 @@ async function addTotalsByArticleSheet(
  * "FICHE D'entree 12-11-2026.xlsx".
  */
 export async function buildFicheWorkbook(day: DateTime, entrepot?: number) {
+  const workbook = new ExcelJS.Workbook()
+  workbook.creator = 'Entropos'
+  await addFicheSheet(workbook, day, entrepot)
+  return workbook
+}
+
+/**
+ * The "FICHE ENTREE" sheet: every unloading of `day`, for one entrepôt
+ * or all of them.
+ */
+async function addFicheSheet(workbook: ExcelJS.Workbook, day: DateTime, entrepot?: number) {
   const query = Entry.query().where('date_reception', day.toISODate()!)
   if (entrepot) query.where('entrepot', entrepot)
   const entries = await query
@@ -523,8 +774,6 @@ export async function buildFicheWorkbook(day: DateTime, entrepot?: number) {
     .orderByRaw(`${NUMERO_ORDRE_NUMERIC_SQL} ASC NULLS LAST`)
     .orderBy('id', 'asc')
 
-  const workbook = new ExcelJS.Workbook()
-  workbook.creator = 'Entropos'
   const ws = workbook.addWorksheet('FICHE ENTREE', {
     pageSetup: {
       orientation: 'landscape',
@@ -535,7 +784,9 @@ export async function buildFicheWorkbook(day: DateTime, entrepot?: number) {
     },
   })
 
-  const widths = [3, 16.1, 21.6, 18.9, 21.1, 20.9, 22.1, 19.3, 20.7, 21.7, 21.3, 18.3, 14.7, 15.7]
+  const widths = [
+    3, 16.1, 21.6, 18.9, 21.1, 20.9, 22.1, 19.3, 20.7, 21.7, 21.3, 18.3, 14.7, 15.7, 22.3,
+  ]
   ws.columns = widths.map((width) => ({ width }))
   await addLetterhead(workbook, ws, 2, widths.length)
 
@@ -550,7 +801,7 @@ export async function buildFicheWorkbook(day: DateTime, entrepot?: number) {
   ws.getCell(`B${titleRow}`).value = "FICHE D'ENTRÉE"
   ws.getCell(`B${titleRow}`).font = font(16, true)
   ws.getCell(`B${titleRow + 1}`).value =
-    `Date : ${day.toFormat('dd/MM/yyyy')}${entrepot ? ` — Entrepôt ${entrepot}` : ''}`
+    `Date : ${day.toFormat('dd/MM/yyyy')}${entrepot ? ` — ${entrepotLabel(entrepot)}` : ''}`
   ws.getCell(`B${titleRow + 1}`).font = font(11, true)
 
   const headerRow = titleRow + 3
@@ -568,9 +819,11 @@ export async function buildFicheWorkbook(day: DateTime, entrepot?: number) {
     'TYPE MARCHANDISE',
     'NBR',
     'LOT',
+    'N° SERIE',
   ]
   const firstCol = 2 // column B
-  const lastCol = firstCol + headers.length - 1 // column N
+  const lastCol = firstCol + headers.length - 1 // column O
+  const nbrCol = firstCol + headers.indexOf('NBR')
 
   headers.forEach((label, i) => {
     const cell = ws.getCell(headerRow, firstCol + i)
@@ -597,13 +850,14 @@ export async function buildFicheWorkbook(day: DateTime, entrepot?: number) {
       entry.depart,
       entry.destination,
       entry.transporteur,
-      entry.entrepot ? `E${entry.entrepot}` : null,
+      entry.entrepot ? entrepotCode(entry.entrepot) : null,
       entry.matricule,
       entry.chauffeur,
       entry.telephone,
       entry.designation,
       entry.qteRecue,
       entry.numeroMarche,
+      entry.numeroSerie,
     ]
     values.forEach((value, i) => {
       const cell = ws.getCell(r, firstCol + i)
@@ -623,22 +877,20 @@ export async function buildFicheWorkbook(day: DateTime, entrepot?: number) {
   })
 
   const totalRow = headerRow + 1 + entries.length
-  const nbrCol = ws.getColumn(lastCol - 1).letter
+  const nbrLetter = ws.getColumn(nbrCol).letter
   const total = entries.reduce((acc, e) => acc + (e.qteRecue ?? 0), 0)
-  const label = ws.getCell(totalRow, lastCol - 2)
+  const label = ws.getCell(totalRow, nbrCol - 1)
   label.value = 'TOTAL'
   label.font = font(11, true)
   label.alignment = { horizontal: 'center', vertical: 'middle' }
-  const sum = ws.getCell(totalRow, lastCol - 1)
+  const sum = ws.getCell(totalRow, nbrCol)
   sum.value = entries.length
-    ? { formula: `SUM(${nbrCol}${headerRow + 1}:${nbrCol}${totalRow - 1})`, result: total }
+    ? { formula: `SUM(${nbrLetter}${headerRow + 1}:${nbrLetter}${totalRow - 1})`, result: total }
     : 0
   sum.font = font(11, true)
   sum.alignment = { horizontal: 'center', vertical: 'middle' }
 
   ws.pageSetup.printArea = `B1:${ws.getColumn(lastCol).letter}${totalRow}`
-
-  return workbook
 }
 
 const GREEN = 'FF00B050'
@@ -738,9 +990,9 @@ const REGISTRE_COLUMNS: RegistreColumn[] = [
 
 /**
  * Export C: the entry register, laid out like
- * "FICHE D'ENTRE 13-11-2026 ORIGINE.xlsx": one "ENTREPOT n" sheet per
- * warehouse, every entry received between `from` and `to` (both optional,
- * inclusive), then a totals row.
+ * "FICHE D'ENTRE 13-11-2026 ORIGINE.xlsx": one "ENTREPOT n" or "ABRI n"
+ * sheet per warehouse, every entry received between `from` and `to` (both
+ * optional, inclusive), then a totals row.
  */
 export async function buildRegistreWorkbook(range: { from?: DateTime; to?: DateTime }) {
   const query = Entry.query()
@@ -752,7 +1004,7 @@ export async function buildRegistreWorkbook(range: { from?: DateTime; to?: DateT
     .orderBy('id', 'asc')
 
   const sheets: { name: string; entries: Entry[] }[] = ENTREPOTS.map((e) => ({
-    name: `ENTREPOT ${e}`,
+    name: entrepotTitle(e),
     entries: entries.filter((entry) => entry.entrepot === e),
   }))
   const unassigned = entries.filter((entry) => !entry.entrepot)

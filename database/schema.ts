@@ -8,7 +8,7 @@ import { BaseModel, column } from '@adonisjs/lucid/orm'
 import { DateTime } from 'luxon'
 
 export class EntrySchema extends BaseModel {
-  static $columns = ['chauffeur', 'cne', 'codeArticle', 'controleur', 'createdAt', 'dateReception', 'depart', 'designation', 'destination', 'entrepot', 'fournisseur', 'id', 'importSource', 'matricule', 'numeroBl', 'numeroLivraisonEntrante', 'numeroMarche', 'numeroOrdre', 'numeroOrdreAffectation', 'qteBl', 'qteRecue', 'quai', 'statut', 'telephone', 'transporteur', 'updatedAt', 'zoneDest'] as const
+  static $columns = ['chauffeur', 'cne', 'codeArticle', 'controleur', 'createdAt', 'dateReception', 'depart', 'designation', 'destination', 'entrepot', 'fournisseur', 'id', 'importSource', 'matricule', 'numeroBl', 'numeroLivraisonEntrante', 'numeroMarche', 'numeroOrdre', 'numeroOrdreAffectation', 'numeroSerie', 'qteBl', 'qteRecue', 'quai', 'statut', 'telephone', 'transporteur', 'updatedAt', 'zoneDest'] as const
   $columns = EntrySchema.$columns
   @column()
   declare chauffeur: string | null
@@ -48,6 +48,8 @@ export class EntrySchema extends BaseModel {
   declare numeroOrdre: string | null
   @column()
   declare numeroOrdreAffectation: string | null
+  @column()
+  declare numeroSerie: string | null
   @column()
   declare qteBl: number | null
   @column()

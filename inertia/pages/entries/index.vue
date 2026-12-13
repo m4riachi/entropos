@@ -16,6 +16,7 @@ import Page from '~/components/page.vue'
 import AppLayout from '~/layouts/app.vue'
 import ConfirmDialog from '~/components/confirm_dialog.vue'
 import ExportDialog from '~/components/export_dialog.vue'
+import type { EntrepotOption } from '~/lib/entrepots'
 import { formatDate, formatNumber } from '~/lib/format'
 
 type Filters = {
@@ -34,7 +35,7 @@ const props = defineProps<{
   meta: { total: number; perPage: number; currentPage: number; lastPage: number }
   totals: { count: number; qteRecue: number }
   filters: Filters
-  options: { entrepots: number[]; statuts: string[] }
+  options: { entrepots: EntrepotOption[]; statuts: string[] }
 }>()
 
 /**
@@ -78,6 +79,8 @@ watch(
   () => [form.entrepot, form.from, form.to, form.statut],
   () => load()
 )
+
+const entrepotsByValue = computed(() => new Map(props.options.entrepots.map((o) => [o.value, o])))
 
 const hasFilters = computed(
   () => !!(form.entrepot || form.from || form.to || form.fournisseur || form.statut || form.q)
@@ -146,6 +149,7 @@ function doDelete() {
 }
 
 /* --- exports --- */
+const reportRef = ref<InstanceType<typeof ExportDialog>>()
 const stockRef = ref<InstanceType<typeof ExportDialog>>()
 const ficheRef = ref<InstanceType<typeof ExportDialog>>()
 const registreRef = ref<InstanceType<typeof ExportDialog>>()
@@ -163,6 +167,9 @@ function openEdit(entry: Data.Entry) {
   <AppLayout>
     <Page title="Entrées" class="page--wide">
       <template #actions>
+        <button type="button" class="btn btn--secondary" @click="reportRef?.open()">
+          <FileSpreadsheet :size="16" /> Rapport journalier
+        </button>
         <button type="button" class="btn btn--secondary" @click="stockRef?.open()">
           <FileSpreadsheet :size="16" /> Situation du stock
         </button>
@@ -189,8 +196,8 @@ function openEdit(entry: Data.Entry) {
           <label class="field__label" for="f-entrepot">Entrepôt</label>
           <select id="f-entrepot" v-model="form.entrepot" class="field__input field__input--sm">
             <option value="">Tous</option>
-            <option v-for="e in options.entrepots" :key="e" :value="String(e)">
-              Entrepôt {{ e }}
+            <option v-for="e in options.entrepots" :key="e.value" :value="String(e.value)">
+              {{ e.label }}
             </option>
           </select>
         </div>
@@ -232,7 +239,7 @@ function openEdit(entry: Data.Entry) {
             v-model="form.q"
             type="search"
             class="field__input field__input--sm"
-            placeholder="BL, marché, matricule, chauffeur, CNE, téléphone…"
+            placeholder="BL, marché, matricule, chauffeur, CNE, téléphone, N° de série…"
           />
         </div>
       </div>
@@ -291,9 +298,9 @@ function openEdit(entry: Data.Entry) {
             </tr>
             <tr v-for="entry in entries" :key="entry.id" @dblclick="openEdit(entry)">
               <td>
-                <span v-if="entry.entrepot" class="badge badge--entrepot"
-                  >E{{ entry.entrepot }}</span
-                >
+                <span v-if="entry.entrepot" class="badge badge--entrepot">{{
+                  entrepotsByValue.get(entry.entrepot)?.code ?? entry.entrepot
+                }}</span>
                 <span v-else class="muted">—</span>
               </td>
               <td class="mono">{{ entry.numeroOrdre ?? '—' }}</td>
@@ -400,7 +407,7 @@ function openEdit(entry: Data.Entry) {
       title="Êtes-vous sûr ?"
       :message="
         toDelete
-          ? `L'entrée N° ${toDelete.numeroOrdre ?? toDelete.id}${toDelete.entrepot ? ` (Entrepôt ${toDelete.entrepot})` : ''} du ${formatDate(toDelete.dateReception)} sera supprimée définitivement.`
+          ? `L'entrée N° ${toDelete.numeroOrdre ?? toDelete.id}${toDelete.entrepot ? ` (${entrepotsByValue.get(toDelete.entrepot)?.label ?? toDelete.entrepot})` : ''} du ${formatDate(toDelete.dateReception)} sera supprimée définitivement.`
           : undefined
       "
       confirm-label="Supprimer"
@@ -408,6 +415,13 @@ function openEdit(entry: Data.Entry) {
       @confirm="doDelete"
     />
 
+    <ExportDialog
+      ref="reportRef"
+      title="Rapport journalier"
+      description="Un seul classeur pour la date choisie : situation du stock par entrepôt et total par article (à signer), entrées du jour et fiche d'entrée."
+      date-label="Date"
+      url="/exports/rapport-journalier"
+    />
     <ExportDialog
       ref="stockRef"
       title="Situation du stock"
