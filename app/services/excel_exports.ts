@@ -191,6 +191,8 @@ type StockLine = {
 /**
  * Quantities received per entrepôt and article: everything up to `date`
  * (entries without a date included), or only that day when `onlyThatDay`.
+ * Within an entrepôt, articles come in the order they first entered it:
+ * oldest first, undated ones last.
  */
 async function stockLines(date: DateTime, onlyThatDay = false) {
   const result = await db.rawQuery<{
@@ -216,7 +218,7 @@ async function stockLines(date: DateTime, onlyThatDay = false) {
       GROUP BY entrepot,
                NULLIF(trim(code_article), ''),
                CASE WHEN NULLIF(trim(code_article), '') IS NULL THEN upper(trim(designation)) END
-      ORDER BY entrepot, code NULLS LAST`,
+      ORDER BY entrepot, MIN(date_reception) NULLS LAST, MIN(id)`,
     [date.toISODate()]
   )
 
