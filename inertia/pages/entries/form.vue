@@ -5,6 +5,7 @@ import { ArrowLeft, Save, SaveAll, ScanLine } from 'lucide-vue-next'
 import type { Data } from '@generated/data'
 import Page from '~/components/page.vue'
 import AppLayout from '~/layouts/app.vue'
+import type { EntrepotOption } from '~/lib/entrepots'
 import { formatNumber, todayIso } from '~/lib/format'
 
 type SuggestionKey =
@@ -22,7 +23,7 @@ const props = defineProps<{
   entry: Data.Entry | null
   /** The list with the filters it had when the form was opened. */
   backUrl: string
-  options: { entrepots: number[]; statuts: string[]; quais: string[] }
+  options: { entrepots: EntrepotOption[]; statuts: string[]; quais: string[] }
   suggestions: Record<SuggestionKey, string[]>
   designationsByCode: Record<string, string>
   nextOrdre: Record<string, number>
@@ -35,7 +36,7 @@ const LAST_ENTREPOT_KEY = 'entropos:lastEntrepot'
 function readLastEntrepot(): string {
   try {
     const value = window.localStorage.getItem(LAST_ENTREPOT_KEY)
-    return value && props.options.entrepots.includes(Number(value)) ? value : '1'
+    return value && props.options.entrepots.some((o) => o.value === Number(value)) ? value : '1'
   } catch {
     return '1'
   }
@@ -67,6 +68,7 @@ const form = useForm({
   numeroMarche: str(e?.numeroMarche),
   numeroOrdreAffectation: str(e?.numeroOrdreAffectation),
   numeroLivraisonEntrante: str(e?.numeroLivraisonEntrante),
+  numeroSerie: str(e?.numeroSerie),
   qteBl: str(e?.qteBl),
   qteRecue: str(e?.qteRecue),
   zoneDest: str(e?.zoneDest),
@@ -81,6 +83,10 @@ const form = useForm({
   transporteur: str(e?.transporteur),
   destination: e ? str(e.destination) : props.defaults.destination,
 })
+
+const entrepotLabel = computed(
+  () => props.options.entrepots.find((o) => String(o.value) === form.entrepot)?.label ?? ''
+)
 
 /* --- N° ordre: next number of the selected entrepôt (new entries only) --- */
 let autoOrdre = ''
@@ -174,6 +180,7 @@ const sections: { title: string; fields: FieldDef[] }[] = [
       { key: 'numeroMarche', label: 'N° marché', list: 'numeroMarche', mono: true },
       { key: 'numeroOrdreAffectation', label: "N° ordre d'affectation", mono: true },
       { key: 'numeroLivraisonEntrante', label: 'N° de livraison entrante', mono: true },
+      { key: 'numeroSerie', label: 'N° de série', mono: true },
     ],
   },
   {
@@ -393,8 +400,12 @@ function clearFromBl(key: string) {
                 :aria-invalid="form.errors.entrepot ? 'true' : 'false'"
               >
                 <option value="">—</option>
-                <option v-for="opt in options.entrepots" :key="opt" :value="String(opt)">
-                  Entrepôt {{ opt }}
+                <option
+                  v-for="opt in options.entrepots"
+                  :key="opt.value"
+                  :value="String(opt.value)"
+                >
+                  {{ opt.label }}
                 </option>
               </select>
               <span v-if="form.errors.entrepot" class="field__error">{{
@@ -412,7 +423,7 @@ function clearFromBl(key: string) {
                 :aria-invalid="form.errors.numeroOrdre ? 'true' : 'false'"
               />
               <span v-if="!isEdit && form.entrepot" class="field__hint">
-                Prochain numéro de l'entrepôt {{ form.entrepot }} :
+                Prochain numéro ({{ entrepotLabel }}) :
                 {{ nextOrdre[form.entrepot] ?? 1 }}
               </span>
               <span v-if="form.errors.numeroOrdre" class="field__error">{{

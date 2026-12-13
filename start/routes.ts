@@ -31,6 +31,7 @@ router
     router.get('exports/fiche-entree', [controllers.Exports, 'fiche']).as('exports.fiche')
     router.get('exports/entrees-du-jour', [controllers.Exports, 'daily']).as('exports.daily')
     router.get('exports/registre', [controllers.Exports, 'registre']).as('exports.registre')
+    router.get('exports/rapport-journalier', [controllers.Exports, 'report']).as('exports.report')
 
     router.post('logout', [controllers.Session, 'destroy'])
   })

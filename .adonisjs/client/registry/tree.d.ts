@@ -22,5 +22,6 @@ export interface ApiDefinition {
     fiche: typeof routes['exports.fiche']
     daily: typeof routes['exports.daily']
     registre: typeof routes['exports.registre']
+    report: typeof routes['exports.report']
   }
 }

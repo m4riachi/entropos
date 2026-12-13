@@ -92,6 +92,12 @@ const routes = {
     tokens: [[0,"exports"],[0,"registre"]],
     types: placeholder as Registry['exports.registre']['types'],
   },
+  'exports.report': {
+    methods: ["GET","HEAD"],
+    pattern: '/exports/rapport-journalier',
+    tokens: [[0,"exports"],[0,"rapport-journalier"]],
+    types: placeholder as Registry['exports.report']['types'],
+  },
   'session.destroy': {
     methods: ["POST"],
     pattern: '/logout',

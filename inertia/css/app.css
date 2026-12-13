@@ -692,6 +692,7 @@ input {
 }
 .page__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 .panel {
@@ -1248,9 +1249,6 @@ th.table__actions {
   .header__inner {
     padding-left: 16px !important;
     padding-right: 16px !important;
-  }
-  .page__actions {
-    flex-wrap: wrap;
   }
   .table-wrap {
     max-height: none;

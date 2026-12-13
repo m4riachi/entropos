@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs'
 import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
 import Entry from '#models/entry'
-import { DEFAULT_DESTINATION, QUAIS } from '#constants/entries'
+import { DEFAULT_DESTINATION, QUAIS, entrepotFromTitle } from '#constants/entries'
 
 export const IMPORT_SOURCE = 'excel-origine'
 
@@ -247,9 +247,8 @@ export async function importOrigineWorkbook(
   let backfilled = 0
 
   for (const ws of workbook.worksheets) {
-    const match = ws.name.match(/entrepot\s*(\d+)/i)
-    if (!match) continue
-    const entrepot = Number(match[1])
+    const entrepot = entrepotFromTitle(ws.name)
+    if (!entrepot) continue
 
     /**
      * The header row is row 1 in the original workbook, and comes after

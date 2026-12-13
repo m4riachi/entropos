@@ -25,6 +25,7 @@ export const entryValidator = vine.create({
   numeroMarche: text(100),
   numeroOrdreAffectation: text(100),
   numeroLivraisonEntrante: text(100),
+  numeroSerie: text(),
   qteBl: quantity(),
   qteRecue: quantity(),
   zoneDest: text(100),

@@ -2,6 +2,7 @@ import db from '@adonisjs/lucid/services/db'
 import {
   CONTROLEURS_INITIAUX,
   DEFAULT_DESTINATION,
+  ENTREPOT_OPTIONS,
   ENTREPOTS,
   NUMERO_ORDRE_NUMERIC_SQL,
   QUAIS,
@@ -63,7 +64,7 @@ export async function entryFormData() {
 
   return {
     options: {
-      entrepots: [...ENTREPOTS],
+      entrepots: ENTREPOT_OPTIONS,
       statuts: [...STATUTS],
       quais: [...QUAIS],
     },
