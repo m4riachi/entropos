@@ -179,7 +179,14 @@ const REPORT_SIGNATURES = [
   ['Adjoint Responsable Plateforme', 'Responsable Plateforme'],
 ] as const
 
-type StockLine = { code: string | null; designation: string | null; total: number }
+type StockLine = {
+  code: string | null
+  designation: string | null
+  total: number
+  /** Day (ISO) and id of the article's first entry in this entrepôt. */
+  firstDate: string | null
+  firstId: number
+}
 
 /**
  * Quantities received per entrepôt and article: everything up to `date`
@@ -187,13 +194,22 @@ type StockLine = { code: string | null; designation: string | null; total: numbe
  */
 async function stockLines(date: DateTime, onlyThatDay = false) {
   const result = await db.rawQuery<{
-    rows: { entrepot: number; code: string | null; designation: string | null; total: string }[]
+    rows: {
+      entrepot: number
+      code: string | null
+      designation: string | null
+      total: string
+      first_date: string | null
+      first_id: number
+    }[]
   }>(
     `SELECT entrepot,
             NULLIF(trim(code_article), '') AS code,
             (array_agg(designation ORDER BY id DESC)
                FILTER (WHERE designation IS NOT NULL AND trim(designation) <> ''))[1] AS designation,
-            COALESCE(SUM(qte_recue), 0) AS total
+            COALESCE(SUM(qte_recue), 0) AS total,
+            to_char(MIN(date_reception), 'YYYY-MM-DD') AS first_date,
+            MIN(id) AS first_id
        FROM entries
       WHERE entrepot IS NOT NULL
         AND ${onlyThatDay ? 'date_reception = ?' : '(date_reception IS NULL OR date_reception <= ?)'}
@@ -211,6 +227,8 @@ async function stockLines(date: DateTime, onlyThatDay = false) {
       code: row.code,
       designation: row.designation,
       total: Number(row.total),
+      firstDate: row.first_date,
+      firstId: row.first_id,
     })
   }
   return byEntrepot
@@ -557,7 +575,8 @@ async function addStockByEntrepotSheet(
 /**
  * One row per article with its quantity in each entrepôt and the grand
  * total across all of them. Articles are matched by code, or by
- * designation when they have no code. Used as the second sheet of the
+ * designation when they have no code, and listed in the order they
+ * first came into stock. Used as the second sheet of the
  * stock export, as the daily export and in the daily report.
  */
 async function addTotalsByArticleSheet(
@@ -577,7 +596,13 @@ async function addTotalsByArticleSheet(
     signed?: boolean
   }
 ) {
-  type Article = { code: string | null; designation: string | null; qty: Map<number, number> }
+  type Article = {
+    code: string | null
+    designation: string | null
+    qty: Map<number, number>
+    firstDate: string | null
+    firstId: number
+  }
   const articles = new Map<string, Article>()
   const normalised = (designation: string | null) => (designation ?? '').trim().toUpperCase()
   /**
@@ -593,18 +618,32 @@ async function addTotalsByArticleSheet(
     const key = item.code ?? byDesignation.get(name) ?? `designation:${name}`
     let article = articles.get(key)
     if (!article) {
-      article = { code: item.code, designation: item.designation, qty: new Map() }
+      article = {
+        code: item.code,
+        designation: item.designation,
+        qty: new Map(),
+        firstDate: item.firstDate,
+        firstId: item.firstId,
+      }
       articles.set(key, article)
       if (name && !byDesignation.has(name)) byDesignation.set(name, key)
     }
     article.designation ??= item.designation
     article.qty.set(entrepot, (article.qty.get(entrepot) ?? 0) + item.total)
+    if (item.firstDate && (!article.firstDate || item.firstDate < article.firstDate)) {
+      article.firstDate = item.firstDate
+    }
+    article.firstId = Math.min(article.firstId, item.firstId)
   }
-  const rows = [...articles.values()].sort((a, b) => {
-    if (a.code && b.code) return a.code.localeCompare(b.code, 'fr', { numeric: true })
-    if (a.code || b.code) return a.code ? -1 : 1
-    return (a.designation ?? '').localeCompare(b.designation ?? '', 'fr')
-  })
+  /**
+   * Oldest first: by the day of the article's first entry (undated ones
+   * last), then in the order the entries were recorded.
+   */
+  const undated = '9999-12-31'
+  const rows = [...articles.values()].sort(
+    (a, b) =>
+      (a.firstDate ?? undated).localeCompare(b.firstDate ?? undated) || a.firstId - b.firstId
+  )
 
   const ws = workbook.addWorksheet(sheet.sheetName, {
     views: [{ showGridLines: false }],
@@ -863,55 +902,61 @@ async function addFicheSheet(workbook: ExcelJS.Workbook, day: DateTime, entrepot
 
   /**
    * One line per entry, or one per serial number when the entry has
-   * them: the entry's details on its first line, then only the date,
-   * the quantity, the lot and the serial number, as in the platform's
-   * own fiche.
+   * them. Only the quantity and the serial number change from line to
+   * line: every other column is merged over the entry's lines.
    */
-  const lines = entries.flatMap((entry) => {
-    const date = entry.dateReception ? excelDate(entry.dateReception) : null
-    return ficheUnits(entry).map(({ nbr, serie }, unit) => [
-      date,
-      ...(unit === 0
-        ? [
-            entry.fournisseur,
-            entry.depart,
-            entry.destination,
-            entry.transporteur,
-            entry.entrepot ? entrepotCode(entry.entrepot) : null,
-            entry.matricule,
-            entry.chauffeur,
-            entry.telephone,
-            entry.designation,
-          ]
-        : Array.from({ length: 9 }, () => null)),
-      nbr,
-      entry.numeroMarche,
-      serie,
-    ])
+  const perUnit = new Set([headers.indexOf('NBR'), headers.indexOf('N° SERIE')])
+  const units = entries.map((entry) => ficheUnits(entry))
+  const lineCount = units.reduce((count, entryUnits) => count + entryUnits.length, 0)
+
+  let r = headerRow + 1
+  entries.forEach((entry, index) => {
+    const first = r
+    const last = first + units[index].length - 1
+    for (const [unit, { nbr, serie }] of units[index].entries()) {
+      const values = [
+        index + 1,
+        entry.dateReception ? excelDate(entry.dateReception) : null,
+        entry.fournisseur,
+        entry.depart,
+        entry.destination,
+        entry.transporteur,
+        entry.entrepot ? entrepotCode(entry.entrepot) : null,
+        entry.matricule,
+        entry.chauffeur,
+        entry.telephone,
+        entry.designation,
+        nbr,
+        entry.numeroMarche,
+        serie,
+      ]
+      values.forEach((value, i) => {
+        const cell = ws.getCell(r, firstCol + i)
+        cell.value = unit === 0 || perUnit.has(i) ? value : null
+        cell.font = font(11, i === 0)
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+        // A merged cell is drawn with its first line's borders: give it its last line's bottom.
+        const bottomLine = perUnit.has(i) ? r : last
+        cell.border = {
+          top: thin,
+          bottom: bottomLine === headerRow + lineCount ? medium : thin,
+          left: i === 0 ? medium : thin,
+          right: i === values.length - 1 || i === 0 ? medium : thin,
+        }
+        if (i === 0) cell.fill = fill(FICHE_BLUE)
+      })
+      ws.getCell(r, firstCol + 1).numFmt = 'dd/mm/yyyy'
+      ws.getRow(r).height = 35.1
+      r++
+    }
+    if (last > first) {
+      headers.forEach((_, i) => {
+        if (!perUnit.has(i)) ws.mergeCells(first, firstCol + i, last, firstCol + i)
+      })
+    }
   })
 
-  lines.forEach((line, index) => {
-    const r = headerRow + 1 + index
-    const isLast = index === lines.length - 1
-    const values = [index + 1, ...line]
-    values.forEach((value, i) => {
-      const cell = ws.getCell(r, firstCol + i)
-      cell.value = value
-      cell.font = font(11, i === 0)
-      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
-      cell.border = {
-        top: thin,
-        bottom: isLast ? medium : thin,
-        left: i === 0 ? medium : thin,
-        right: i === values.length - 1 || i === 0 ? medium : thin,
-      }
-      if (i === 0) cell.fill = fill(FICHE_BLUE)
-    })
-    ws.getCell(r, firstCol + 1).numFmt = 'dd/mm/yyyy'
-    ws.getRow(r).height = 35.1
-  })
-
-  const totalRow = headerRow + 1 + lines.length
+  const totalRow = headerRow + 1 + lineCount
   const nbrLetter = ws.getColumn(nbrCol).letter
   const total = entries.reduce((acc, e) => acc + (e.qteRecue ?? 0), 0)
   const label = ws.getCell(totalRow, nbrCol - 1)
