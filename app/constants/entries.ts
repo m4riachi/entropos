@@ -54,6 +54,12 @@ export const ENTREPOT_OPTIONS = ENTREPOTS.map((value) => ({
   code: entrepotCode(value),
 }))
 
+/**
+ * Serial numbers are typed one per unit received: beyond this many units
+ * the form does not offer them.
+ */
+export const MAX_NUMEROS_SERIE = 200
+
 export const STATUTS = ['RÉCEPTIONNÉ', 'ENTRÉE MARCHANDISE', 'RANGÉE'] as const
 
 export const QUAIS = ['Q1', 'Q2', 'Q3', 'Q4', 'Q5'] as const

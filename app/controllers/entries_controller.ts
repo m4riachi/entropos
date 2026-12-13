@@ -24,12 +24,18 @@ type EntryPayload = Infer<typeof entryValidator>
  * NULL so clearing a field in the form clears it in the database.
  */
 function toAttributes(data: EntryPayload) {
-  const { dateReception, ...rest } = data
+  const { dateReception, numerosSerie, ...rest } = data
   const attributes: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(rest)) {
     attributes[key] = value === undefined || value === '' ? null : value
   }
   attributes.dateReception = dateReception ?? null
+  // One line per serial number, never more of them than units received.
+  const series = (numerosSerie ?? [])
+    .map((serie) => serie.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, data.qteRecue ?? 0)
+  attributes.numeroSerie = series.length ? series.join('\n') : null
   return attributes as Partial<Entry>
 }
 

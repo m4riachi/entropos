@@ -763,6 +763,27 @@ export async function buildFicheWorkbook(day: DateTime, entrepot?: number) {
 }
 
 /**
+ * How an entry's quantity splits over the lines of the fiche: one unit
+ * per serial number, then whatever was received without one. The
+ * quantities always add up to the entry's Qté reçue.
+ */
+function ficheUnits(entry: Entry): { nbr: number | null; serie: string | null }[] {
+  const series = entry.numerosSerie
+  if (!series.length) return [{ nbr: entry.qteRecue, serie: null }]
+  // More serial numbers than units (the quantity was lowered since): keep one line.
+  if (entry.qteRecue === null || series.length > entry.qteRecue) {
+    return [{ nbr: entry.qteRecue, serie: series.join('\n') }]
+  }
+  const units: { nbr: number | null; serie: string | null }[] = series.map((serie) => ({
+    nbr: 1,
+    serie,
+  }))
+  const rest = entry.qteRecue - series.length
+  if (rest > 0) units.push({ nbr: rest, serie: null })
+  return units
+}
+
+/**
  * The "FICHE ENTREE" sheet: every unloading of `day`, for one entrepôt
  * or all of them.
  */
@@ -840,25 +861,39 @@ async function addFicheSheet(workbook: ExcelJS.Workbook, day: DateTime, entrepot
   })
   ws.getRow(headerRow).height = 45
 
-  entries.forEach((entry, index) => {
-    const r = headerRow + 1 + index
-    const isLast = index === entries.length - 1
-    const values = [
-      index + 1,
-      entry.dateReception ? excelDate(entry.dateReception) : null,
-      entry.fournisseur,
-      entry.depart,
-      entry.destination,
-      entry.transporteur,
-      entry.entrepot ? entrepotCode(entry.entrepot) : null,
-      entry.matricule,
-      entry.chauffeur,
-      entry.telephone,
-      entry.designation,
-      entry.qteRecue,
+  /**
+   * One line per entry, or one per serial number when the entry has
+   * them: the entry's details on its first line, then only the date,
+   * the quantity, the lot and the serial number, as in the platform's
+   * own fiche.
+   */
+  const lines = entries.flatMap((entry) => {
+    const date = entry.dateReception ? excelDate(entry.dateReception) : null
+    return ficheUnits(entry).map(({ nbr, serie }, unit) => [
+      date,
+      ...(unit === 0
+        ? [
+            entry.fournisseur,
+            entry.depart,
+            entry.destination,
+            entry.transporteur,
+            entry.entrepot ? entrepotCode(entry.entrepot) : null,
+            entry.matricule,
+            entry.chauffeur,
+            entry.telephone,
+            entry.designation,
+          ]
+        : Array.from({ length: 9 }, () => null)),
+      nbr,
       entry.numeroMarche,
-      entry.numeroSerie,
-    ]
+      serie,
+    ])
+  })
+
+  lines.forEach((line, index) => {
+    const r = headerRow + 1 + index
+    const isLast = index === lines.length - 1
+    const values = [index + 1, ...line]
     values.forEach((value, i) => {
       const cell = ws.getCell(r, firstCol + i)
       cell.value = value
@@ -876,7 +911,7 @@ async function addFicheSheet(workbook: ExcelJS.Workbook, day: DateTime, entrepot
     ws.getRow(r).height = 35.1
   })
 
-  const totalRow = headerRow + 1 + entries.length
+  const totalRow = headerRow + 1 + lines.length
   const nbrLetter = ws.getColumn(nbrCol).letter
   const total = entries.reduce((acc, e) => acc + (e.qteRecue ?? 0), 0)
   const label = ws.getCell(totalRow, nbrCol - 1)

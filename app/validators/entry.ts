@@ -1,5 +1,5 @@
 import vine from '@vinejs/vine'
-import { ENTREPOTS, QUAIS, STATUTS } from '#constants/entries'
+import { ENTREPOTS, MAX_NUMEROS_SERIE, QUAIS, STATUTS } from '#constants/entries'
 
 /**
  * Every field is optional: the form must accept partial entries.
@@ -25,9 +25,13 @@ export const entryValidator = vine.create({
   numeroMarche: text(100),
   numeroOrdreAffectation: text(100),
   numeroLivraisonEntrante: text(100),
-  numeroSerie: text(),
   qteBl: quantity(),
   qteRecue: quantity(),
+  /** One serial number per unit received. */
+  numerosSerie: vine
+    .array(vine.string().trim().maxLength(255))
+    .maxLength(MAX_NUMEROS_SERIE)
+    .optional(),
   zoneDest: text(100),
   quai: vine
     .enum([...QUAIS])

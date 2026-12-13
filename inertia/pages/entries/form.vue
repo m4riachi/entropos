@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { router, useForm } from '@inertiajs/vue3'
-import { ArrowLeft, Save, SaveAll, ScanLine } from 'lucide-vue-next'
+import { ArrowLeft, Hash, Save, SaveAll, ScanLine } from 'lucide-vue-next'
 import type { Data } from '@generated/data'
 import Page from '~/components/page.vue'
 import AppLayout from '~/layouts/app.vue'
@@ -23,7 +23,12 @@ const props = defineProps<{
   entry: Data.Entry | null
   /** The list with the filters it had when the form was opened. */
   backUrl: string
-  options: { entrepots: EntrepotOption[]; statuts: string[]; quais: string[] }
+  options: {
+    entrepots: EntrepotOption[]
+    statuts: string[]
+    quais: string[]
+    maxNumerosSerie: number
+  }
   suggestions: Record<SuggestionKey, string[]>
   designationsByCode: Record<string, string>
   nextOrdre: Record<string, number>
@@ -68,7 +73,6 @@ const form = useForm({
   numeroMarche: str(e?.numeroMarche),
   numeroOrdreAffectation: str(e?.numeroOrdreAffectation),
   numeroLivraisonEntrante: str(e?.numeroLivraisonEntrante),
-  numeroSerie: str(e?.numeroSerie),
   qteBl: str(e?.qteBl),
   qteRecue: str(e?.qteRecue),
   zoneDest: str(e?.zoneDest),
@@ -126,6 +130,37 @@ const ecart = computed(() => {
   return Number.isFinite(recue) && Number.isFinite(bl) ? recue - bl : null
 })
 
+/* --- N° de série: one field per unit received, shown on demand --- */
+const series = ref<string[]>([...(e?.numerosSerie ?? [])])
+const seriesOpen = ref(series.value.length > 0)
+
+/** Units received, when it is a usable whole number. */
+const unitCount = computed(() => {
+  const n = Number(form.qteRecue)
+  return form.qteRecue !== '' && Number.isInteger(n) && n > 0 ? n : 0
+})
+const tooManyUnits = computed(() => unitCount.value > props.options.maxNumerosSerie)
+/** How many serial number fields the quantity gives. */
+const serieCount = computed(() => (tooManyUnits.value ? 0 : unitCount.value))
+/**
+ * The serial numbers that go with the current quantity. Values typed
+ * beyond it are kept while the form is open, in case the quantity goes
+ * back up, but are not saved.
+ */
+const filledSeries = computed(() =>
+  series.value
+    .slice(0, serieCount.value)
+    .map((serie) => serie.trim())
+    .filter(Boolean)
+)
+watch(
+  serieCount,
+  (count) => {
+    while (series.value.length < count) series.value.push('')
+  },
+  { immediate: true }
+)
+
 function payload(data: Record<string, unknown>) {
   const out: Record<string, string | number | null> = {}
   for (const [key, value] of Object.entries(data)) {
@@ -144,13 +179,23 @@ function submit(andNew = false) {
   // after a successful "save and new" the page remounts with a fresh form.
   const options = { preserveScroll: 'errors' as const, preserveState: 'errors' as const }
   if (isEdit.value) {
-    form.transform((data) => payload(data)).put(`/entrees/${props.entry!.id}`, options)
+    form
+      .transform((data) => ({ ...payload(data), numerosSerie: filledSeries.value }))
+      .put(`/entrees/${props.entry!.id}`, options)
   } else {
-    form.transform((data) => ({ ...payload(data), andNew })).post('/entrees', options)
+    form
+      .transform((data) => ({ ...payload(data), numerosSerie: filledSeries.value, andNew }))
+      .post('/entrees', options)
   }
 }
 
 const errorCount = computed(() => Object.keys(form.errors).length)
+/** Errors come back per item ("numerosSerie.2"): show the first one. */
+const serieError = computed(() => {
+  const errors = form.errors as Record<string, string | undefined>
+  const key = Object.keys(errors).find((k) => k.startsWith('numerosSerie'))
+  return key ? errors[key] : undefined
+})
 
 /**
  * Loosely-typed views of the form for the fields rendered in a loop.
@@ -180,7 +225,6 @@ const sections: { title: string; fields: FieldDef[] }[] = [
       { key: 'numeroMarche', label: 'N° marché', list: 'numeroMarche', mono: true },
       { key: 'numeroOrdreAffectation', label: "N° ordre d'affectation", mono: true },
       { key: 'numeroLivraisonEntrante', label: 'N° de livraison entrante', mono: true },
-      { key: 'numeroSerie', label: 'N° de série', mono: true },
     ],
   },
   {
@@ -571,6 +615,52 @@ function clearFromBl(key: string) {
               </div>
               <span class="field__hint">Qté reçue − Qté BL</span>
             </div>
+          </div>
+
+          <!-- N° de série: one per unit received -->
+          <div class="serials">
+            <div class="serials__head">
+              <button
+                type="button"
+                class="btn btn--secondary btn--sm"
+                :disabled="!serieCount"
+                :aria-expanded="seriesOpen && serieCount > 0"
+                aria-controls="serials-fields"
+                @click="seriesOpen = !seriesOpen"
+              >
+                <Hash :size="14" />
+                {{ seriesOpen && serieCount ? 'Masquer les N° de série' : 'N° de série' }}
+              </button>
+              <span class="field__hint" aria-live="polite">
+                <template v-if="!unitCount">
+                  Renseignez la quantité reçue pour saisir les numéros de série.
+                </template>
+                <template v-else-if="tooManyUnits">
+                  Les numéros de série se saisissent jusqu'à
+                  {{ formatNumber(options.maxNumerosSerie) }} unités reçues.
+                </template>
+                <template v-else>
+                  {{ filledSeries.length }} sur {{ serieCount }} saisi{{
+                    filledSeries.length > 1 ? 's' : ''
+                  }}
+                  — un numéro par unité reçue.
+                </template>
+              </span>
+            </div>
+            <div v-if="seriesOpen && serieCount" id="serials-fields" class="form-grid">
+              <div v-for="n in serieCount" :key="n" class="field">
+                <label class="field__label" :for="`numeroSerie-${n}`">N° de série {{ n }}</label>
+                <input
+                  :id="`numeroSerie-${n}`"
+                  v-model="series[n - 1]"
+                  type="text"
+                  maxlength="255"
+                  class="field__input mono"
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+            <span v-if="serieError" class="field__error">{{ serieError }}</span>
           </div>
         </section>
 
