@@ -9,4 +9,15 @@ export default class Entry extends EntrySchema {
     if (this.qteRecue === null || this.qteBl === null) return null
     return this.qteRecue - this.qteBl
   }
+
+  /**
+   * Serial numbers of the units received, at most one per unit. Stored
+   * one per line in `numero_serie`.
+   */
+  get numerosSerie(): string[] {
+    return (this.numeroSerie ?? '')
+      .split('\n')
+      .map((serie) => serie.trim())
+      .filter(Boolean)
+  }
 }

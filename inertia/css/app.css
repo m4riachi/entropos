@@ -1208,6 +1208,17 @@ th.table__actions {
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 16px 18px;
 }
+.serials {
+  display: grid;
+  gap: 14px;
+  margin-top: 18px;
+}
+.serials__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
 .form-actions {
   position: sticky;
   bottom: 0;

@@ -16,7 +16,7 @@ export default class EntryTransformer extends BaseTransformer<Entry> {
       numeroMarche: e.numeroMarche,
       numeroOrdreAffectation: e.numeroOrdreAffectation,
       numeroLivraisonEntrante: e.numeroLivraisonEntrante,
-      numeroSerie: e.numeroSerie,
+      numerosSerie: e.numerosSerie,
       qteBl: e.qteBl,
       qteRecue: e.qteRecue,
       ecart: e.ecart,
